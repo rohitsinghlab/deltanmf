@@ -78,6 +78,8 @@ Default (`use_fm=True`) preserves the existing behavior: `S_E` is loaded, genes 
 
 By default, stage 2 uses the standard GPU solver (`solve_specific_with_fixed_ntc`), which loads the entire `X_spec` matrix into VRAM upfront. This is simple and fast but will OOM if `X_spec` is too large to fit alongside the model parameters.
 
+For case matrices with many zeros, set `stage2_use_sparse_gpu=True` in `run_twostage_deltanmf` to reduce GPU memory use. This option is off by default, requires CUDA and Triton, and cannot be combined with `stage2_use_hybrid_memory=True`.
+
 For large case matrices, set `stage2_use_hybrid_memory=True` to use a memory-aware GPU solver (`solve_specific_with_fixed_ntc_hybrid_fast`) that adapts to available VRAM:
 1. **Tier 1** — keeps `X_spec` on GPU (like the default solver) but auto-tunes the batch size based on remaining VRAM after model allocation
 2. **Tier 2** — if VRAM is insufficient (< 40 % free or OOM), keeps `X_spec` on CPU and streams batches to GPU via pinned memory

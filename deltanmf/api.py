@@ -177,7 +177,15 @@ def run_twostage_deltanmf(
     stage2_use_hybrid_memory = False,
     use_fm = True,
     ntc_barcodes = None, specific_barcodes = None,
-    BASE_SEED = 1337):
+    BASE_SEED = 1337,
+    *, stage2_use_sparse_gpu=False):
+    stage2_options = {}
+    if stage2_use_sparse_gpu:
+        if stage2_use_hybrid_memory:
+            raise ValueError("Choose either stage2_use_sparse_gpu or stage2_use_hybrid_memory.")
+        models._sparse_backend()  # Check CUDA and Triton before starting stage 1.
+        stage2_options["use_sparse_gpu"] = True
+
     remove_genes_list = (REMOVE_GENES if len(REMOVE_GENES) > 0 else None)
     if use_fm:
         X_ntc, X_spec, S_E_aligned, aligned_gene_names, filter_info = preprocessing.load_data_twostage(
@@ -287,7 +295,8 @@ def run_twostage_deltanmf(
         init_W_specific=W_spec_bal,
         H_init=H_combined_init,
         nonneg=FM_NONNEG,
-        softplus_beta=FM_SOFTPLUS_BETA
+        softplus_beta=FM_SOFTPLUS_BETA,
+        **stage2_options
     )
     if ntc_barcodes is not None:
         ntc_cell_ids = np.asarray(ntc_barcodes, dtype=object)

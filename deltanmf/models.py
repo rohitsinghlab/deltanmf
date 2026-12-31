@@ -7,6 +7,18 @@ import torch.optim as optim
 import pandas as pd
 from tqdm.auto import trange
 
+
+def _sparse_backend():
+    """Load optional dependencies only for sparse fits."""
+    if not torch.cuda.is_available() or torch.version.cuda is None:
+        raise RuntimeError("Sparse stage 2 requires CUDA. Disable stage2_use_sparse_gpu for CPU fits.")
+    try:
+        from . import sparse_columns
+    except ImportError as exc:
+        raise ImportError("Sparse stage 2 requires Triton compatible with your PyTorch build.") from exc
+    return sparse_columns
+
+
 class NTCOptimizer(nn.Module):
     def __init__(self, m, n, k, init_W=None, init_H=None):
         super().__init__()
@@ -332,10 +344,12 @@ def solve_specific_with_fixed_ntc(
     guide_aggregation_map=None, epochs=200, lr_W_specific=0.01,
     tol=1e-8, batch_size=40960,
     init_W_specific=None, H_init=None,
-    nonneg="softplus", softplus_beta=5.0
+    nonneg="softplus", softplus_beta=5.0,
+    *, use_sparse_gpu=False
 ):
     """
-    Fit specific programs on full X_specific with W_ntc fixed.
+    Fit specific programs with the already nonnegative stage-1 W_ntc held fixed.
+    Set use_sparse_gpu=True to keep the input in sparse columns on CUDA.
     Expects H_init to have shape (k_ntc + k_specific, n_spec), rows [0:k_ntc] for NTC usage in spec cells.
     """
     m, n_spec = X_specific.shape
@@ -354,7 +368,10 @@ def solve_specific_with_fixed_ntc(
     if init_W_specific is None or H_init is None:
         raise ValueError("init_W_specific and H_init must be provided for solve_specific_with_fixed_ntc")
 
-    X_tensor = torch.tensor(X_specific, dtype=torch.float32).to(device)
+    if use_sparse_gpu:
+        X_tensor = _sparse_backend().SparseColumns(X_specific, device)
+    else:
+        X_tensor = torch.tensor(X_specific, dtype=torch.float32).to(device)
     W_ntc_const = torch.tensor(W_ntc_used, dtype=torch.float32, device=device)
 
     L_S_tensor = None
@@ -377,7 +394,7 @@ def solve_specific_with_fixed_ntc(
             self.W_spec = nn.Parameter(torch.tensor(W_spec_init, dtype=torch.float32))
             self.H = nn.Parameter(torch.tensor(H_init_full, dtype=torch.float32))
         def forward(self):
-            W_ntc_nonneg = _act(self.W_ntc_fixed)
+            W_ntc_nonneg = self.W_ntc_fixed  # effective nonnegative weights from stage 1
             W_spec_nonneg = _act(self.W_spec)
             H_nonneg = _act(self.H)
             W_combined_nonneg = torch.cat([W_ntc_nonneg, W_spec_nonneg], dim=1)
@@ -406,7 +423,7 @@ def solve_specific_with_fixed_ntc(
         for i in range(0, n_spec, batch_size):
             optimizer.zero_grad()
 
-            W_combined = torch.cat([_act(model.W_ntc_fixed), _act(model.W_spec)], dim=1)
+            W_combined = torch.cat([model.W_ntc_fixed, _act(model.W_spec)], dim=1)
             idx = permutation[i:i+batch_size]
             X_b = X_tensor[:, idx]
             H_b = _act(model.H[:, idx])
@@ -513,7 +530,7 @@ def solve_specific_with_fixed_ntc_hybrid(
             self.W_spec = nn.Parameter(torch.tensor(W_spec_init, dtype=torch.float32))
             self.H = nn.Parameter(torch.tensor(H_init_full, dtype=torch.float32))
         def forward(self):
-            W_ntc_nonneg = _act(self.W_ntc_fixed)
+            W_ntc_nonneg = self.W_ntc_fixed  # effective nonnegative weights from stage 1
             W_spec_nonneg = _act(self.W_spec)
             H_nonneg = _act(self.H)
             W_combined_nonneg = torch.cat([W_ntc_nonneg, W_spec_nonneg], dim=1)
@@ -542,7 +559,7 @@ def solve_specific_with_fixed_ntc_hybrid(
         for i in range(0, n_spec, batch_size):
             optimizer.zero_grad()
 
-            W_combined = torch.cat([_act(model.W_ntc_fixed), _act(model.W_spec)], dim=1)
+            W_combined = torch.cat([model.W_ntc_fixed, _act(model.W_spec)], dim=1)
             idx = permutation[i:i+batch_size]
             if x_on_device:
                 X_b = X_tensor[:, idx]
@@ -721,7 +738,7 @@ def solve_specific_with_fixed_ntc_hybrid_fast(
         for i in range(0, n_spec, batch_size):
             optimizer.zero_grad()
 
-            W_combined = torch.cat([_act(model.W_ntc_fixed), _act(model.W_spec)], dim=1)
+            W_combined = torch.cat([model.W_ntc_fixed, _act(model.W_spec)], dim=1)
 
             if x_on_device:
                 idx = perm_dev[i:i+batch_size]
