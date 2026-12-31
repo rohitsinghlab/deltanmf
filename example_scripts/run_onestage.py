@@ -11,10 +11,24 @@ from deltanmf.io import h5ad_to_npy
 
 
 def main():
-    repo_root = Path(__file__).resolve().parents[1]
+    resources = Path(__file__).resolve().parents[1] / "resources"
+    h5ad_path = resources / "test_data.h5ad"
+    out = resources / "out"
+    USE_FM = False
+    FM_MODEL = "scgpt"  # or "transcriptformer"
+    USE_MINIBATCH_NTC = False
+    MINIBATCH_SIZE_NTC = 40960
 
-    h5ad_path = repo_root / "resources" / "test_data.h5ad"
-    out = repo_root / "resources" / "out"
+    if not h5ad_path.is_file():
+        raise FileNotFoundError(f"Missing input file: {h5ad_path}")
+    S_E_PATH = S_E_GENES_PATH = None
+    if USE_FM:
+        S_E_PATH = resources / FM_MODEL / "S_E_relu.npy"
+        S_E_GENES_PATH = resources / FM_MODEL / "genes_order.json"
+        for path in (S_E_PATH, S_E_GENES_PATH):
+            if not path.is_file():
+                raise FileNotFoundError(f"Missing {path}. See resources/README.md for setup.")
+
     out.mkdir(parents=True, exist_ok=True)
 
     X_control, _, gene_names, control_barcodes, _ = h5ad_to_npy(
@@ -24,22 +38,6 @@ def main():
         case_key=None,
         layer=None,
     )
-
-    resources = repo_root / "resources"
-    S_E_PATH = resources / "scgpt" / "S_E_relu.npy" # can replace scgpt with transcriptformer
-    S_E_GENES_PATH = resources / "scgpt" / "genes_order.json" # can replace scgpt with transcriptformer
-    USE_FM = False
-    USE_MINIBATCH_NTC = False
-    MINIBATCH_SIZE_NTC = 40960
-
-    if USE_FM:
-        if not S_E_PATH.exists():
-            raise FileNotFoundError(f"Missing: {S_E_PATH}")
-        if not S_E_GENES_PATH.exists():
-            raise FileNotFoundError(f"Missing: {S_E_GENES_PATH}")
-    else:
-        S_E_PATH = None
-        S_E_GENES_PATH = None
 
     res = run_onestage_deltanmf(
         X_control=X_control,
@@ -75,6 +73,7 @@ def main():
 
     # W matrix: genes (rows) x programs (columns)
     pd.DataFrame(res["W"], index=gene_names_aligned, columns=program_names).to_csv(out / "W.csv")
+    print(f"Saved results to {out}")
 
 
 if __name__ == "__main__":

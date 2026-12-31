@@ -1,13 +1,17 @@
+import argparse
 import json
 from pathlib import Path
-import torch
+
 import numpy as np
 import pandas as pd
-from scgpt.tokenizer.gene_tokenizer import GeneVocab
-from scgpt.model import TransformerModel
-from scgpt.utils import set_seed
+import torch
+
 
 def load_scgpt_model(model_dir):
+    from scgpt.model import TransformerModel
+    from scgpt.tokenizer.gene_tokenizer import GeneVocab
+    from scgpt.utils import set_seed
+
     set_seed(42)
     pad_token = "<pad>"
     special_tokens = [pad_token, "<cls>", "<eoc>"]
@@ -35,12 +39,12 @@ def load_scgpt_model(model_dir):
     )
     
     model_file = model_dir / "best_model.pt"
+    pretrained_dict = torch.load(model_file, map_location="cpu", weights_only=True)
     try:
-        model.load_state_dict(torch.load(model_file))
+        model.load_state_dict(pretrained_dict)
         print(f"Loading all model params from {model_file}")
-    except:
+    except RuntimeError:
         model_dict = model.state_dict()
-        pretrained_dict = torch.load(model_file)
         pretrained_dict = {
             k: v
             for k, v in pretrained_dict.items()
@@ -52,7 +56,9 @@ def load_scgpt_model(model_dir):
     model.to(device)
     return model, vocab, device
 
+
 def create_and_save_laplacian(model_dir, scgpt_gene_info_path):
+    gene_info_df = pd.read_csv(scgpt_gene_info_path, usecols=["feature_name", "feature_id"])
     print("Loading scGPT model...")
     model, vocab, device = load_scgpt_model(Path(model_dir))
     gene2idx = vocab.get_stoi()
@@ -74,10 +80,9 @@ def create_and_save_laplacian(model_dir, scgpt_gene_info_path):
     np.fill_diagonal(S_E, 0)
     
     print("Saving matrices...")
-        # Translate gene symbols to Ensembl IDs in the EXACT row/column order of S_E
+    # Translate gene symbols to Ensembl IDs in the EXACT row/column order of S_E
     print("Translating gene symbols to Ensembl IDs and saving in-order list...")
 
-    gene_info_df = pd.read_csv(scgpt_gene_info_path)
     symbol_to_ensg = pd.Series(gene_info_df.feature_id.values,
                             index=gene_info_df.feature_name).to_dict()
 
@@ -101,11 +106,11 @@ def create_and_save_laplacian(model_dir, scgpt_gene_info_path):
         json.dump(ensg_kept, f)
 
 
-if __name__ == '__main__':
-    model_dir = "/hpc/group/singhlab/user/agk21/projects/deltaNMF/data/scGPT/scGPT_human"
-    scgpt_gene_info_path = "/hpc/group/singhlab/user/agk21/projects/deltaNMF/data/scGPT/scGPT_gene_info.csv"
-    
-    create_and_save_laplacian(
-        model_dir=model_dir,
-        scgpt_gene_info_path=scgpt_gene_info_path
-    )
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Build DeltaNMF similarity files from scGPT.")
+    parser.add_argument("--model-dir", type=Path, required=True,
+                        help="Checkpoint folder containing vocab.json, args.json and best_model.pt")
+    parser.add_argument("--gene-info", type=Path, required=True,
+                        help="CSV mapping feature_name (gene symbol) to feature_id (Ensembl ID)")
+    args = parser.parse_args()
+    create_and_save_laplacian(args.model_dir, args.gene_info)

@@ -1,10 +1,11 @@
+import argparse
 import json
 from pathlib import Path
+
 import h5py
 import numpy as np
 from sklearn.preprocessing import StandardScaler
 
-H5_PATH = Path("/hpc/group/singhlab/rawdata/transcriptformer/homo_sapiens_gene.h5")
 
 def _to_py_str_array(ds):
     arr = np.array(ds)
@@ -12,8 +13,9 @@ def _to_py_str_array(ds):
         arr = np.array([x.decode("utf-8") if isinstance(x, (bytes, bytearray)) else str(x) for x in arr])
     return arr.astype(str).tolist()
 
-def main():
-    with h5py.File(H5_PATH, "r") as h5:
+
+def main(embeddings):
+    with h5py.File(embeddings, "r") as h5:
         arrays = h5["arrays"]
         keys   = _to_py_str_array(h5["keys"])
 
@@ -47,11 +49,13 @@ def main():
     script_dir = Path(__file__).parent
     np.save(script_dir / "S_E_relu.npy", S_E)
 
-
-    gene_to_index = {ensg: i for i, ensg in enumerate(keys)}
     with open(script_dir / "genes_order.json", "w") as f:
         json.dump(keys, f)
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Build DeltaNMF similarity files from TranscriptFormer.")
+    parser.add_argument("--embeddings", type=Path, required=True,
+                        help="Gene embedding HDF5 file, e.g. homo_sapiens_gene.h5")
+    args = parser.parse_args()
+    main(args.embeddings)

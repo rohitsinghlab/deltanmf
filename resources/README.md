@@ -1,55 +1,37 @@
 # Foundation Model Resources
 
-This folder contains gene similarity matrices derived from foundation model embeddings.
+The [DeltaNMF quickstarts](../README.md#quickstart-one-stage-control-only) run without these files. To add gene-similarity regularization, choose one model below. Run the commands from the repository root and replace the example paths with your own.
 
-## Setup
+Each converter writes two files in its own directory, `resources/scgpt/` or `resources/transcriptformer/`.
 
-### Transcriptformer
+- `S_E_relu.npy` contains the dense gene-by-gene similarity matrix.
+- `genes_order.json` lists the gene IDs in matrix order.
 
-1. Download embeddings from https://github.com/czi-ai/transcriptformer
-   - Get `homo_sapiens_gene.h5` from their releases
+If you already have both files, skip to [using the resources](#use-the-resources). Generating a dense matrix can require tens of gigabytes of RAM and disk space.
 
-2. Run the conversion script:
-   ```bash
-   python create_transformer_similarity_matrix_transcriptformer.py
-   ```
+## scGPT
 
-3. Outputs (saved to `transcriptformer/`):
-   - `S_E_relu.npy` - gene similarity matrix
-   - `genes_order.json` - gene name list
+Install [scGPT](https://github.com/bowang-lab/scGPT#installation) in the environment you use for conversion. Download a [pretrained checkpoint](https://github.com/bowang-lab/scGPT#pretrained-scgpt-model-zoo) containing `vocab.json`, `args.json` and `best_model.pt`.
 
-### scGPT
+Supply a CSV with columns `feature_name` (gene symbol) and `feature_id` (Ensembl gene ID). The converter keeps genes with a matching ID.
 
-1. Download embeddings from https://github.com/bowang-lab/scGPT
-   - Get gene embeddings from their model weights
-
-2. Run the conversion script:
-   ```bash
-   python create_transformer_similarity_matrix_scgpt.py
-   ```
-
-3. Outputs (saved to `scgpt/`):
-   - `S_E_relu.npy` - gene similarity matrix  
-   - `genes_order.json` - gene name list
-
-## Directory Structure
-
-```
-resources/
-├── README.md
-├── scgpt/
-│   ├── S_E_relu.npy
-│   └── genes_order.json
-└── transcriptformer/
-    ├── S_E_relu.npy
-    └── genes_order.json
+```bash
+python resources/scgpt/create_transformer_similarity_matrix_scgpt.py \
+    --model-dir /path/to/scGPT_human \
+    --gene-info /path/to/scGPT_gene_info.csv
 ```
 
-## Usage
+## TranscriptFormer
 
-Point DeltaNMF to either foundation model:
+Use a [TranscriptFormer gene embedding file](https://github.com/czi-ai/transcriptformer#available-protein-embeddings) for your species. For human data, use `homo_sapiens_gene.h5`.
 
-```python
-S_E_PATH = "resources/scgpt/S_E_relu.npy"
-S_E_GENES_PATH = "resources/scgpt/genes_order.json"
+```bash
+python resources/transcriptformer/create_transformer_similarity_matrix_transcriptformer.py \
+    --embeddings /path/to/homo_sapiens_gene.h5
 ```
+
+## Use the resources
+
+In either [example script](../example_scripts/), set `USE_FM = True` and choose `FM_MODEL = "scgpt"` or `FM_MODEL = "transcriptformer"`. Use the same gene identifiers in `adata.var_names` and `genes_order.json`. DeltaNMF keeps the genes present in both.
+
+For direct Python calls, pass `use_fm=True` and set `S_E_PATH` and `S_E_GENES_PATH` to the matrix and JSON file, respectively. See the examples for regularization strengths.
