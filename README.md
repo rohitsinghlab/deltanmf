@@ -32,7 +32,7 @@ If you start from an `.h5ad`, `deltanmf/io.py::h5ad_to_npy(...)` will:
 
 ---
 ## Quickstart: One-Stage (Control-Only)
-Edit `scripts/run_onestage.py` and set:
+Edit `example_scripts/run_onestage.py` and set:
 - `h5ad_path`
 - `out`
 - `ntc_key`, `condition_key`
@@ -41,51 +41,42 @@ Edit `scripts/run_onestage.py` and set:
 
 Then run:
 ```bash
-python scripts/run_onestage.py
+python example_scripts/run_onestage.py
 ```
 
-If you're calling the API directly, stage-1 NTC fitting can run in either mode:
-- full-batch (default): `use_minibatch_ntc=False`
-- minibatch over cells: `use_minibatch_ntc=True` and `minibatch_size_ntc=40960` (or your preferred size)
+The example runs full-batch without foundation-model regularization (`USE_FM = False`). The Python API uses minibatches by default. Pass `use_minibatch_ntc=False` for full-batch fitting or adjust `minibatch_size_ntc` (default 40,960).
 
 ## Quickstart: Two-Stage (Case-Control)
-Edit `scripts/run_twostage.py` and set:
-- `h5ad_path`
-- `out`
-- `ntc_key`, `condition_key`, and optionally `case_key`
-- resource choice (`scgpt` vs `transcriptformer`)
-- k values
 
-Then run:
+Edit [`example_scripts/run_twostage.py`](example_scripts/run_twostage.py).
+
+1. Set `h5ad_path` to your input file and `out` to your results folder.
+2. Set `condition_key` to the column in `adata.obs` that labels each cell and `ntc_key` to the control label. Leave `case_key=None` to include all other cells, or specify one case label.
+3. Choose how many shared programs (`K_stage1`) and case-specific programs (`K_stage2`) to learn.
+4. The example uses [scGPT similarity files](#resources-scgpt-and-transcriptformer-gene-similarity) by default. Set `USE_FM = False` to run without them.
+
+Run from the repository root.
+
 ```bash
-python scripts/run_twostage.py
+python example_scripts/run_twostage.py
 ```
 
-Two-stage has the same stage-1 option:
-- full-batch baseline fitting: `stage1_use_minibatch_ntc=False`
-- minibatch baseline fitting: `stage1_use_minibatch_ntc=True` and `stage1_minibatch_size_ntc=40960`
+Look in `out` for gene weights (`W_combined.csv`) and program usage in control and case cells (`H_stage1.csv` and `H_stage2.csv`).
 
-**Running without foundation-model regularization** (`use_fm`, default `True`):
+<details>
+<summary>Optional settings for large datasets (minibatches, sparse GPU, hybrid memory)</summary>
 
-Both `run_onestage_deltanmf` and `run_twostage_deltanmf` accept a `use_fm` flag. When `use_fm=False`, the FM Laplacian term is disabled entirely: `S_E` is never loaded, the gene set is not intersected with `S_E`'s gene list, and the solver runs plain (regularizer-free, aside from non-negativity) NMF / two-stage case-control NMF. Use this when you want a pure-data baseline, lack a precomputed `S_E`, or want to compare against the FM-regularized variant.
+Pass these options to `run_twostage_deltanmf`.
 
-- One-stage: `run_onestage_deltanmf(..., use_fm=False)` — `S_E_PATH`/`S_E_GENES_PATH` may be omitted.
-- Two-stage: `run_twostage_deltanmf(..., use_fm=False)` — `S_E_PATH`/`S_E_GENES_PATH` may be omitted; `stage1_rel_alpha`, `stage2_rel_alpha`, `stage2_rel_gamma` are ignored.
+- **Stage 1** uses minibatches of 40,960 cells by default. Adjust `stage1_minibatch_size_ntc` or set `stage1_use_minibatch_ntc=False` for full-batch fitting.
+- **Stage 2** stores the full case matrix by default. To reduce GPU memory use, choose one option below.
 
-Default (`use_fm=True`) preserves the existing behavior: `S_E` is loaded, genes are intersected with `S_E`'s gene list, and FM regularization is applied according to the `rel_alpha`/`rel_gamma` parameters.
+| When | Setting |
+| --- | --- |
+| The matrix has many zeros and you have CUDA and Triton | `stage2_use_sparse_gpu=True` stores nonzero entries on the GPU. |
+| The matrix may exceed GPU memory | `stage2_use_hybrid_memory=True` adjusts batch size or streams batches from CPU memory. |
 
-**Stage-2 memory mode** (`stage2_use_hybrid_memory`, default `False`):
-
-By default, stage 2 uses the standard GPU solver (`solve_specific_with_fixed_ntc`), which loads the entire `X_spec` matrix into VRAM upfront. This is simple and fast but will OOM if `X_spec` is too large to fit alongside the model parameters.
-
-For case matrices with many zeros, set `stage2_use_sparse_gpu=True` in `run_twostage_deltanmf` to reduce GPU memory use. This option is off by default, requires CUDA and Triton, and cannot be combined with `stage2_use_hybrid_memory=True`.
-
-For large case matrices, set `stage2_use_hybrid_memory=True` to use a memory-aware GPU solver (`solve_specific_with_fixed_ntc_hybrid_fast`) that adapts to available VRAM:
-1. **Tier 1** — keeps `X_spec` on GPU (like the default solver) but auto-tunes the batch size based on remaining VRAM after model allocation
-2. **Tier 2** — if VRAM is insufficient (< 40 % free or OOM), keeps `X_spec` on CPU and streams batches to GPU via pinned memory
-
-The solver prints VRAM diagnostics at startup so you can see which tier was selected. Use this when your case matrix is large enough that the default solver OOMs.
-
+</details>
 
 ## Resources: scGPT and TranscriptFormer Gene Similarity
 
